@@ -72,7 +72,7 @@ camXlink runs on a client-server model over a local network (Wi-Fi or USB tunnel
 
 ```mermaid
 graph TD
-    subgraph Mobile Client (React Native + Native OS Modules)
+    subgraph "Mobile Client (React Native + Native OS Modules)"
         Cam[Camera Capture: CameraX / AVFoundation] -->|Portrait / HDR / Stabilization| PostProc[Native Image Filter]
         PostProc -->|Hardware H.264 Encoder| H264Enc[Android MediaCodec / iOS AVAssetWriter]
         H264Enc -->|Length-Prefixed H.264 NAL Units| NetSend[Native TCP Socket Client]
@@ -80,7 +80,7 @@ graph TD
         Disc[UDP Broadcast Listener]
     end
 
-    subgraph Desktop Studio (Tauri + Rust Backend + React Frontend)
+    subgraph "Desktop Studio (Tauri + Rust Backend + React Frontend)"
         UDPSrv[UDP Broadcast Beacon] -->|Local Subnet Discovery| Disc
         NetRecv[TCP Server] <-->|Duplex Video Stream & Settings Control| NetSend
         TauriBE[Tauri Rust Backend] <-->|IPC commands & window state| TauriFE[Tauri Frontend: React/TS]
@@ -96,7 +96,7 @@ graph TD
         FfmpegVC -->|Raw RGB24 scaled + corrected| VC[Virtual Camera Driver / DLL Interface]
     end
 
-    subgraph OS Video Pipeline (Windows Host)
+    subgraph "OS Video Pipeline (Windows Host)"
         VC -->|Shared Memory| DS[DirectShow Filter / MF Virtual Camera]
         DS -->|Virtual Webcam Input Device| Zoom[Target Apps: Zoom, Teams, OBS, Discord]
     end
