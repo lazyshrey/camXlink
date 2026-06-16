@@ -1,0 +1,16 @@
+# Custom permissions for application commands
+
+[[permission]]
+identifier = "allow-update-camera-settings"
+description = "Allow update_camera_settings command"
+commands.allow = ["update_camera_settings"]
+
+[[permission]]
+identifier = "allow-setup-usb-forwarding"
+description = "Allow setup_usb_forwarding command"
+commands.allow = ["setup_usb_forwarding"]
+
+[[permission]]
+identifier = "allow-get-local-ip"
+description = "Allow get_local_ip command"
+commands.allow = ["get_local_ip"]

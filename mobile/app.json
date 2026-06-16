@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "camXlink",
+    "slug": "camxlink",
+    "version": "1.0.1",
+    "icon": "./assets/logo.png",
+    "android": {
+      "package": "com.camxlink.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/logo.png",
+        "backgroundColor": "#120D1D"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.camxlink.mobile"
+    }
+  }
+}
