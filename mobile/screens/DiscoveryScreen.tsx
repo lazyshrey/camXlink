@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -10,6 +10,9 @@ import {
   ActivityIndicator,
   TextInput,
   Alert,
+  Modal,
+  Linking,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
@@ -55,6 +58,8 @@ export default function DiscoveryScreen({
   RESOLUTIONS,
   handleConnect,
 }: DiscoveryScreenProps) {
+  const [showAbout, setShowAbout] = useState(false);
+
   const renderDevice = ({ item }: { item: DiscoveredDevice }) => (
     <View style={styles.deviceRow}>
       <View style={styles.deviceInfo}>
@@ -75,6 +80,59 @@ export default function DiscoveryScreen({
     </View>
   );
 
+  const renderAboutModal = () => (
+    <Modal
+      visible={showAbout}
+      animationType="slide"
+      transparent={true}
+      onRequestClose={() => setShowAbout(false)}
+    >
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContent}>
+          <ScrollView contentContainerStyle={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <Image source={logo} style={styles.modalLogo} resizeMode="contain" />
+            <Text style={styles.modalTitle}>camXlink</Text>
+            <Text style={styles.modalVersion}>Version 1.0.2</Text>
+            <Text style={styles.modalSubtitle}>Wireless Mobile Webcam</Text>
+            
+            <Text style={styles.modalDesc}>
+              camXlink turns your phone into a high-performance, wireless webcam for your PC.
+              Supports real-time H.264 video decoding with ultra-low latency.
+            </Text>
+
+            <View style={styles.modalLinks}>
+              <TouchableOpacity
+                style={styles.modalGithubBtn}
+                onPress={() => {
+                  Linking.openURL('https://github.com/lazyshrey/camXlink').catch(() => {
+                    Alert.alert('Error', 'Could not open repository URL.');
+                  });
+                }}
+              >
+                <Text style={styles.modalGithubText}>View on GitHub</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalSectionTitle}>Tech Stack</Text>
+            <View style={styles.techBadgeContainer}>
+              <View style={styles.techBadge}><Text style={styles.techBadgeText}>React Native</Text></View>
+              <View style={styles.techBadge}><Text style={styles.techBadgeText}>CameraX (Android)</Text></View>
+              <View style={styles.techBadge}><Text style={styles.techBadgeText}>H.264 / TCP</Text></View>
+              <View style={styles.techBadge}><Text style={styles.techBadgeText}>Rust + Tauri</Text></View>
+            </View>
+
+            <Text style={styles.modalSectionTitle}>Credits</Text>
+            <Text style={styles.modalCredits}>Developed by lazyshrey</Text>
+          </ScrollView>
+
+          <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowAbout(false)}>
+            <Text style={styles.modalCloseText}>Close</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+
   if (isLandscape) {
     // Landscape discovery: two-column layout
     return (
@@ -84,8 +142,15 @@ export default function DiscoveryScreen({
           <View style={styles.discoverLandscape}>
             {/* Left panel: header + resolution + USB */}
             <View style={styles.discoverLandscapeLeft}>
-              <Text style={styles.title}>camXlink</Text>
-              <Text style={styles.subtitle}>Mobile Webcam Link</Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={styles.title}>camXlink</Text>
+                  <Text style={styles.subtitle} numberOfLines={1}>Mobile Link</Text>
+                </View>
+                <TouchableOpacity style={styles.aboutButton} onPress={() => setShowAbout(true)}>
+                  <Text style={styles.aboutButtonText}>ℹ️</Text>
+                </TouchableOpacity>
+              </View>
 
               {/* Resolution picker */}
               <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Resolution</Text>
@@ -173,6 +238,7 @@ export default function DiscoveryScreen({
               </View>
             </View>
           </View>
+          {renderAboutModal()}
         </SafeAreaView>
       </SafeAreaProvider>
     );
@@ -186,10 +252,13 @@ export default function DiscoveryScreen({
 
         <View style={styles.header}>
           <Image source={logo} style={styles.headerLogo} resizeMode="contain" />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>camXlink</Text>
             <Text style={styles.subtitle}>Mobile Webcam Link</Text>
           </View>
+          <TouchableOpacity style={styles.aboutButton} onPress={() => setShowAbout(true)}>
+            <Text style={styles.aboutButtonText}>About</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.body}>
@@ -284,6 +353,7 @@ export default function DiscoveryScreen({
             <Text style={styles.usbHelpText}>Requires USB debugging & "Configure Android USB" on PC.</Text>
           </View>
         </View>
+        {renderAboutModal()}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -343,4 +413,139 @@ const styles = StyleSheet.create({
   discoverLandscape: { flex: 1, flexDirection: 'row' },
   discoverLandscapeLeft: { width: 240, paddingHorizontal: 20, paddingTop: 20, borderRightWidth: 1, borderRightColor: '#18181b' },
   discoverLandscapeRight: { flex: 1, paddingHorizontal: 20, paddingTop: 20 },
+
+  // About Button
+  aboutButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    backgroundColor: '#18181b',
+    borderWidth: 1,
+    borderColor: '#27272a',
+  },
+  aboutButtonText: {
+    color: '#a1a1aa',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  // Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalContent: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: '#27272a',
+    borderRadius: 16,
+    width: '100%',
+    maxHeight: '80%',
+    padding: 20,
+    alignItems: 'center',
+  },
+  modalScroll: {
+    alignItems: 'center',
+    paddingBottom: 20,
+  },
+  modalLogo: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    marginBottom: 12,
+  },
+  modalTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#f4f4f5',
+    letterSpacing: -0.5,
+  },
+  modalVersion: {
+    fontSize: 12,
+    color: '#71717a',
+    marginTop: 2,
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#a1a1aa',
+    marginTop: 6,
+  },
+  modalDesc: {
+    fontSize: 12,
+    color: '#71717a',
+    textAlign: 'center',
+    lineHeight: 18,
+    marginTop: 12,
+    paddingHorizontal: 10,
+  },
+  modalLinks: {
+    width: '100%',
+    marginTop: 18,
+    marginBottom: 18,
+  },
+  modalGithubBtn: {
+    backgroundColor: '#f4f4f5',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    width: '100%',
+  },
+  modalGithubText: {
+    color: '#09090b',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  modalSectionTitle: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#52525b',
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+    marginTop: 14,
+    marginBottom: 8,
+    alignSelf: 'flex-start',
+  },
+  techBadgeContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    justifyContent: 'flex-start',
+    alignSelf: 'flex-start',
+    width: '100%',
+  },
+  techBadge: {
+    backgroundColor: '#18181b',
+    borderWidth: 1,
+    borderColor: '#27272a',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  techBadgeText: {
+    color: '#a1a1aa',
+    fontSize: 10,
+    fontWeight: '500',
+  },
+  modalCredits: {
+    fontSize: 12,
+    color: '#71717a',
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    borderTopWidth: 1,
+    borderTopColor: '#18181b',
+    paddingTop: 12,
+    width: '100%',
+    alignItems: 'center',
+  },
+  modalCloseText: {
+    color: '#f4f4f5',
+    fontWeight: '600',
+    fontSize: 14,
+  },
 });

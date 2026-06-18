@@ -140,18 +140,27 @@ When a user adjusts a slider (zoom, exposure) or toggle (torch, lens select) in 
 
 ### Prerequisites
 
-* **PC:** Node.js, Rust toolchain (`rustup` with MSVC build tools), and ADB (Android Platform Tools) in PATH.
+* **PC:** Node.js and Rust toolchain (`rustup` with MSVC build tools).
 * **Android phone:** USB Debugging enabled in Developer Options.
 * **Virtual camera driver:** OBS Studio installed (registers the DirectShow shared memory driver).
-* **FFmpeg:** Available in system PATH.
+
+> [!NOTE]
+> **Zero PATH Prerequisites for FFmpeg & ADB:** Portable binaries for both **FFmpeg** and **ADB (Android Platform Tools)** are bundled directly with the application, so they do not need to be installed on the host system or added to the system PATH.
 
 ### Desktop App (Windows)
 
-```bash
-cd desktop
-npm install
-npm run tauri dev
-```
+1. **Download Portable Binaries:** Before launching the app, download the bundled FFmpeg and ADB binaries to the resources folder:
+   ```powershell
+   # Run from the desktop directory
+   powershell -File scripts/download-ffmpeg.ps1
+   powershell -File scripts/download-adb.ps1
+   ```
+
+2. **Install Dependencies & Launch Dev Server:**
+   ```bash
+   npm install
+   npm run tauri dev
+   ```
 
 This starts the Rust compilation, opens the desktop UI, and launches the UDP/TCP/HTTP services.
 

@@ -1,14 +1,130 @@
 use std::net::UdpSocket;
 use std::time::Duration;
 use serde::{Serialize, Deserialize};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, broadcast, mpsc};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, AsyncBufReadExt, BufReader};
 use tauri::{Emitter, Manager};
+use tauri::path::BaseDirectory;
 use std::process::Stdio;
 use tokio::process::Command as TokioCommand;
 use crate::AppState;
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct StreamEffects {
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
+}
+
+
+
+fn get_ffmpeg_path(app_handle: &tauri::AppHandle) -> String {
+    let mut ffmpeg_bin = "ffmpeg".to_string(); // Default to system PATH
+    
+    #[cfg(target_os = "windows")]
+    let resource_subpath = "bin/ffmpeg.exe";
+    #[cfg(not(target_os = "windows"))]
+    let resource_subpath = "bin/ffmpeg";
+
+    if let Ok(bundled_path) = app_handle.path().resolve(resource_subpath, BaseDirectory::Resource) {
+        if bundled_path.exists() {
+            ffmpeg_bin = bundled_path.to_string_lossy().into_owned();
+            println!("[camXlink] Using bundled FFmpeg at: {:?}", ffmpeg_bin);
+        } else {
+            println!("[camXlink] Bundled FFmpeg not found at {:?}, falling back to system PATH", bundled_path);
+        }
+    }
+    ffmpeg_bin
+}
+
+fn spawn_ffmpeg_vcam(
+    ffmpeg_bin: &str,
+    frame_tx: broadcast::Sender<StreamFrame>,
+) -> Result<(tokio::process::Child, tokio::process::ChildStdin), std::io::Error> {
+    let mut cmd = TokioCommand::new(ffmpeg_bin);
+    
+    let mut args = vec![
+        "-hwaccel".to_string(), "auto".to_string(),
+        "-loglevel".to_string(), "error".to_string(),
+        "-f".to_string(), "h264".to_string(),
+        "-flags".to_string(), "low_delay".to_string(),
+        "-i".to_string(), "pipe:0".to_string(),
+    ];
+
+    args.extend([
+        "-vf".to_string(), "scale=1280:720".to_string(),
+        "-pix_fmt".to_string(), "rgb24".to_string(),
+        "-f".to_string(), "rawvideo".to_string(),
+        "-an".to_string(),
+        "pipe:1".to_string(),
+    ]);
+
+    cmd.args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+
+    let mut child = cmd.spawn()?;
+    let stdin = child.stdin.take().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Failed to open stdin"))?;
+    let stdout = child.stdout.take().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Failed to open stdout"))?;
+
+    tokio::spawn(async move {
+        read_rgb_frames(stdout, frame_tx).await;
+    });
+
+    Ok((child, stdin))
+}
+
+fn spawn_ffmpeg_mjpeg(
+    ffmpeg_bin: &str,
+    frame_tx: broadcast::Sender<StreamFrame>,
+) -> Result<(tokio::process::Child, tokio::process::ChildStdin), std::io::Error> {
+    let mut cmd = TokioCommand::new(ffmpeg_bin);
+
+    let mut args = vec![
+        "-hwaccel".to_string(), "auto".to_string(),
+        "-loglevel".to_string(), "error".to_string(),
+        "-f".to_string(), "h264".to_string(),
+        "-flags".to_string(), "low_delay".to_string(),
+        "-i".to_string(), "pipe:0".to_string(),
+    ];
+
+    args.extend([
+        "-c:v".to_string(), "mjpeg".to_string(),
+        "-q:v".to_string(), "2".to_string(),
+        "-f".to_string(), "image2pipe".to_string(),
+        "-an".to_string(),
+        "pipe:1".to_string(),
+    ]);
+
+    cmd.args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+
+    let mut child = cmd.spawn()?;
+    let stdin = child.stdin.take().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Failed to open stdin"))?;
+    let stdout = child.stdout.take().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Failed to open stdout"))?;
+
+    tokio::spawn(async move {
+        read_jpeg_frames(stdout, frame_tx).await;
+    });
+
+    Ok((child, stdin))
+}
 
 // ── Typed broadcast frame ──────────────────────────────────────────────────────
 //
@@ -128,17 +244,40 @@ pub fn start_udp_broadcast(port: u16, shutdown_notify: Arc<Notify>) {
 
 // ── Virtual Camera ─────────────────────────────────────────────────────────────
 
-pub fn start_virtual_camera(frame_tx: broadcast::Sender<StreamFrame>, use_h264: Arc<std::sync::atomic::AtomicBool>) {
+pub fn start_virtual_camera(frame_tx: broadcast::Sender<StreamFrame>, use_h264: Arc<std::sync::atomic::AtomicBool>, effects: Arc<Mutex<StreamEffects>>) {
     tauri::async_runtime::spawn(async move {
         tokio::task::spawn_blocking(move || {
-            run_virtual_camera_loop(frame_tx, use_h264);
+            run_virtual_camera_loop(frame_tx, use_h264, effects);
         })
         .await
         .ok();
     });
 }
 
-fn run_virtual_camera_loop(frame_tx: broadcast::Sender<StreamFrame>, use_h264: Arc<std::sync::atomic::AtomicBool>) {
+fn fast_flip(rgb_bytes: &mut [u8], width: usize, height: usize, flip_h: bool, flip_v: bool) {
+    let row_bytes = width * 3;
+    if flip_v {
+        for y in 0..(height / 2) {
+            let top_idx = y * row_bytes;
+            let bottom_idx = (height - 1 - y) * row_bytes;
+            let (first, second) = rgb_bytes.split_at_mut(bottom_idx);
+            first[top_idx..top_idx + row_bytes].swap_with_slice(&mut second[0..row_bytes]);
+        }
+    }
+    if flip_h {
+        let mut row_start = 0;
+        for _ in 0..height {
+            let row = &mut rgb_bytes[row_start..row_start + row_bytes];
+            unsafe {
+                let pixels = std::slice::from_raw_parts_mut(row.as_mut_ptr() as *mut [u8; 3], width);
+                pixels.reverse();
+            }
+            row_start += row_bytes;
+        }
+    }
+}
+
+fn run_virtual_camera_loop(frame_tx: broadcast::Sender<StreamFrame>, use_h264: Arc<std::sync::atomic::AtomicBool>, effects: Arc<Mutex<StreamEffects>>) {
     loop {
         let mut frame_rx = frame_tx.subscribe();
 
@@ -168,11 +307,16 @@ fn run_virtual_camera_loop(frame_tx: broadcast::Sender<StreamFrame>, use_h264: A
                         match image::load_from_memory(&jpeg_bytes) {
                             Ok(img) => {
                                 let resized = if img.width() != 1280 || img.height() != 720 {
-                                    img.resize_exact(1280, 720, image::imageops::FilterType::Nearest)
+                                    img.resize_exact(1280, 720, image::imageops::FilterType::Triangle)
                                 } else {
                                     img
                                 };
-                                let rgb_bytes = resized.to_rgb8().into_raw();
+                                let (flip_h, flip_v) = {
+                                    let ef = effects.lock().unwrap();
+                                    (ef.flip_horizontal, ef.flip_vertical)
+                                };
+                                let mut rgb_bytes = resized.to_rgb8().into_raw();
+                                fast_flip(&mut rgb_bytes, 1280, 720, flip_h, flip_v);
                                 if let Err(e) = cam.send(&rgb_bytes) {
                                     eprintln!("Virtual Camera: Send error, re-acquiring device in 3s... {:?}", e);
                                     std::thread::sleep(std::time::Duration::from_secs(3));
@@ -185,17 +329,13 @@ fn run_virtual_camera_loop(frame_tx: broadcast::Sender<StreamFrame>, use_h264: A
                         }
                     }
 
-                    Ok(StreamFrame::Rgb { width, height, data }) => {
-                        let rgb_bytes = if width != 1280 || height != 720 {
-                            if let Some(img) = image::RgbImage::from_raw(width, height, data) {
-                                image::imageops::resize(&img, 1280, 720, image::imageops::FilterType::Nearest)
-                                    .into_raw()
-                            } else {
-                                continue;
-                            }
-                        } else {
-                            data
+                    Ok(StreamFrame::Rgb { width, height, mut data }) => {
+                        let (flip_h, flip_v) = {
+                            let ef = effects.lock().unwrap();
+                            (ef.flip_horizontal, ef.flip_vertical)
                         };
+                        fast_flip(&mut data, width as usize, height as usize, flip_h, flip_v);
+                        let rgb_bytes = data;
                         if let Err(e) = cam.send(&rgb_bytes) {
                             eprintln!("Virtual Camera: Send error, re-acquiring device in 3s... {:?}", e);
                             std::thread::sleep(std::time::Duration::from_secs(3));
@@ -323,11 +463,15 @@ async fn handle_stream_client(
     // ── Step 2: Frame streaming ──────────────────────────────────────────────
     let shutdown_read = shutdown_notify.clone();
     let shutdown_write = shutdown_notify.clone();
+    let disconnect_read = disconnect_notify.clone();
     let disconnect_write = disconnect_notify.clone();
     let app_handle_read = app_handle.clone();
 
     // Set the AtomicBool flag at the start of the stream session
     use_h264_flag.store(use_h264, std::sync::atomic::Ordering::Relaxed);
+
+    // Resolve FFmpeg path
+    let ffmpeg_bin = get_ffmpeg_path(&app_handle);
 
     // Spawn ffmpeg decoder subprocesses for H.264 mode
     let mut ffmpeg_child_vcam: Option<tokio::process::Child> = None;
@@ -336,80 +480,27 @@ async fn handle_stream_client(
     let mut ffmpeg_stdin_mjpeg: Option<tokio::process::ChildStdin> = None;
 
     if use_h264 {
-        // 1. Spawning VCam decoder (H.264 -> raw RGB24 1280x720)
-        match TokioCommand::new("ffmpeg")
-            .args([
-                "-hwaccel", "auto",
-                "-loglevel", "error",
-                "-f", "h264",
-                "-probesize", "32",
-                "-flags", "low_delay",
-                "-i", "pipe:0",
-                "-vf", "scale=1280:720,vflip,hflip",
-                "-pix_fmt", "rgb24",
-                "-f", "rawvideo",
-                "-an",
-                "pipe:1",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-        {
-            Ok(mut child) => {
-                let stdin = child.stdin.take().unwrap();
-                let stdout = child.stdout.take().unwrap();
+        match spawn_ffmpeg_vcam(&ffmpeg_bin, frame_tx.clone()) {
+            Ok((child, stdin)) => {
                 ffmpeg_child_vcam = Some(child);
-
-                let frame_tx_vcam = frame_tx.clone();
-                tokio::spawn(async move {
-                    read_rgb_frames(stdout, frame_tx_vcam).await;
-                });
                 ffmpeg_stdin_vcam = Some(stdin);
                 println!("TCP Stream: ffmpeg VCAM H.264 decoder started");
             }
             Err(e) => {
                 eprintln!("TCP Stream: Failed to start ffmpeg VCAM decoder: {}. Is ffmpeg installed?", e);
+                let _ = app_handle.emit("ffmpeg-missing", format!("Failed to start VCAM decoder: {}. Please make sure FFmpeg is installed and added to your system PATH.", e));
             }
         }
 
-        // 2. Spawning MJPEG decoder (H.264 -> MJPEG for local preview)
-        match TokioCommand::new("ffmpeg")
-            .args([
-                "-hwaccel", "auto",
-                "-loglevel", "error",
-                "-f", "h264",
-                "-probesize", "32",
-                "-flags", "low_delay",
-                "-i", "pipe:0",
-                "-vf", "vflip,hflip",
-                "-c:v", "mjpeg",
-                "-q:v", "2",
-                "-f", "image2pipe",
-                "-an",
-                "pipe:1",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-        {
-            Ok(mut child) => {
-                let stdin = child.stdin.take().unwrap();
-                let stdout = child.stdout.take().unwrap();
+        match spawn_ffmpeg_mjpeg(&ffmpeg_bin, frame_tx.clone()) {
+            Ok((child, stdin)) => {
                 ffmpeg_child_mjpeg = Some(child);
-
-                let frame_tx_mjpeg = frame_tx.clone();
-                tokio::spawn(async move {
-                    read_jpeg_frames(stdout, frame_tx_mjpeg).await;
-                });
                 ffmpeg_stdin_mjpeg = Some(stdin);
                 println!("TCP Stream: ffmpeg MJPEG H.264 decoder started");
             }
             Err(e) => {
                 eprintln!("TCP Stream: Failed to start ffmpeg MJPEG decoder: {}. Is ffmpeg installed?", e);
+                let _ = app_handle.emit("ffmpeg-missing", format!("Failed to start MJPEG decoder: {}. Please make sure FFmpeg is installed and added to your system PATH.", e));
             }
         }
     }
@@ -428,6 +519,10 @@ async fn handle_stream_client(
             loop {
                 tokio::select! {
                     _ = shutdown_read.notified() => { break; }
+                    _ = disconnect_read.notified() => {
+                        println!("[camXlink] first future received disconnect notification!");
+                        break;
+                    }
                     read_res = buf_reader.read_exact(&mut header_buf) => {
                         if read_res.is_err() { break; }
 
@@ -510,26 +605,36 @@ async fn handle_stream_client(
         } => {}
     }
 
-    // Explicitly drop socket halves to close the TCP connection immediately
-    drop(buf_reader);
-    drop(write_half);
+    println!("[camXlink] handle_stream_client entering cleanup phase.");
 
-    // Clean up ffmpeg subprocesses using fast synchronous start_kill to prevent hangs
+    // 1. Clean up ffmpeg subprocesses immediately to release resources
     if let Some(mut child) = ffmpeg_child_vcam {
         let _ = child.start_kill();
+        let _ = child.wait().await;
     }
     if let Some(mut child) = ffmpeg_child_mjpeg {
         let _ = child.start_kill();
+        let _ = child.wait().await;
     }
 
-    // Reset the AtomicBool flag at the end of the stream session
+    // 2. Reset the AtomicBool flag and AppState connection references immediately
     use_h264_flag.store(false, std::sync::atomic::Ordering::Relaxed);
 
     let app_state = app_handle.state::<AppState>();
     *app_state.control_tx.lock().unwrap() = None;
     *app_state.disconnect_notify.lock().unwrap() = None;
 
+    // 3. Emit disconnection event to update the frontend UI instantly
     let _ = app_handle.emit("client-disconnected", ());
+    println!("TCP Stream: Emitted client-disconnected event.");
+
+    // 4. Send TCP FIN to remote peer (handled in non-blocking way to prevent hangs)
+    let _ = write_half.shutdown().await;
+
+    // 5. Explicitly drop socket halves
+    drop(buf_reader);
+    drop(write_half);
+
     println!("TCP Stream: Closed client connection handler.");
 }
 

@@ -8,6 +8,8 @@
     "opener:default",
     "allow-update-camera-settings",
     "allow-setup-usb-forwarding",
-    "allow-get-local-ip"
+    "allow-get-local-ip",
+    "allow-disconnect-client",
+    "allow-update-stream-effects"
   ]
 }

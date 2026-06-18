@@ -95,3 +95,27 @@ To learn more about React Native, take a look at the following resources:
 - [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
 - [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
 - [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+
+---
+
+# Building a Production Release
+
+### Android Release APK
+
+To compile and package a production release APK locally:
+
+1. Navigate to the `mobile/android` directory:
+   ```bash
+   cd mobile/android
+   ```
+2. Run the Gradle wrapper script to assemble the release APK:
+   * **Windows:**
+     ```cmd
+     gradlew.bat assembleRelease
+     ```
+   * **macOS / Linux:**
+     ```bash
+     ./gradlew assembleRelease
+     ```
+3. Once completed, the final APK file will be located at:
+   `mobile/android/app/build/outputs/apk/release/app-release.apk`

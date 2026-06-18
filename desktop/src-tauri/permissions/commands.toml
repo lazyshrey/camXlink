@@ -14,3 +14,13 @@ commands.allow = ["setup_usb_forwarding"]
 identifier = "allow-get-local-ip"
 description = "Allow get_local_ip command"
 commands.allow = ["get_local_ip"]
+
+[[permission]]
+identifier = "allow-disconnect-client"
+description = "Allow disconnect_client command"
+commands.allow = ["disconnect_client"]
+
+[[permission]]
+identifier = "allow-update-stream-effects"
+description = "Allow update_stream_effects command"
+commands.allow = ["update_stream_effects"]

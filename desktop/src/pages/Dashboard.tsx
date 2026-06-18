@@ -34,9 +34,12 @@ export default function DashboardPage({ state, showSettings, setShowSettings }: 
     zoom, torch, exposure, lens, focusMode, stabilization, fps,
     width: currentWidth, height: currentHeight,
     capabilities,
+    flipHorizontal, flipVertical,
     setZoom, setTorch, setExposure, setLens, setFocusMode,
     setStabilization, setFps, setWidth, setHeight,
+    setFlipHorizontal, setFlipVertical,
     resetToDefaults,
+    ffmpegError,
   } = state;
 
   // Merge dynamic capabilities with static fallback
@@ -157,6 +160,15 @@ export default function DashboardPage({ state, showSettings, setShowSettings }: 
       <div className="page-dashboard">
         {/* Preview area */}
         <div className="preview-area" onContextMenu={handleContextMenu}>
+          {ffmpegError && (
+            <div className="ffmpeg-error-banner">
+              <span className="error-icon">⚠️</span>
+              <div className="error-content">
+                <strong>FFmpeg Missing or Failed</strong>
+                <p style={{ margin: "4px 0 0 0", fontSize: "12px", lineHeight: "1.4" }}>{ffmpegError}</p>
+              </div>
+            </div>
+          )}
           {isStreaming ? (
             <div className="stream-wrapper">
               <img
@@ -164,6 +176,9 @@ export default function DashboardPage({ state, showSettings, setShowSettings }: 
                 className="stream-image"
                 alt="Live webcam feed"
                 key={clientIp || "stream"}
+                style={{
+                  transform: `scaleX(${flipHorizontal ? -1 : 1}) scaleY(${flipVertical ? -1 : 1})`
+                }}
               />
               {stats && (showFps || showBitrate || showBattery) && (
                 <div className="floating-stats">
@@ -511,6 +526,45 @@ export default function DashboardPage({ state, showSettings, setShowSettings }: 
                           className="toggle-input"
                           checked={stabilization}
                           onChange={(e) => setStabilization(e.target.checked)}
+                          disabled={!isStreaming}
+                        />
+                        <span className="toggle-track" />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Stream Effects */}
+                  <div className="sidebar-settings-section">
+                    <h4 className="settings-section-title">Stream Effects</h4>
+
+                    <div className="field-toggle-row">
+                      <div>
+                        <p className="field-label" style={{ margin: 0 }}>Flip Horizontal</p>
+                        <p className="field-hint">Mirror the stream horizontally</p>
+                      </div>
+                      <label className="toggle">
+                        <input
+                          type="checkbox"
+                          className="toggle-input"
+                          checked={flipHorizontal}
+                          onChange={(e) => setFlipHorizontal(e.target.checked)}
+                          disabled={!isStreaming}
+                        />
+                        <span className="toggle-track" />
+                      </label>
+                    </div>
+
+                    <div className="field-toggle-row">
+                      <div>
+                        <p className="field-label" style={{ margin: 0 }}>Flip Vertical</p>
+                        <p className="field-hint">Flip the stream vertically</p>
+                      </div>
+                      <label className="toggle">
+                        <input
+                          type="checkbox"
+                          className="toggle-input"
+                          checked={flipVertical}
+                          onChange={(e) => setFlipVertical(e.target.checked)}
                           disabled={!isStreaming}
                         />
                         <span className="toggle-track" />

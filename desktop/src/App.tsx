@@ -37,6 +37,9 @@ export interface AppSharedState {
   width: number;
   height: number;
   capabilities: ResolutionCapability[];
+  flipHorizontal: boolean;
+  flipVertical: boolean;
+
   setZoom: (v: number) => void;
   setTorch: (v: boolean) => void;
   setExposure: (v: number) => void;
@@ -46,9 +49,14 @@ export interface AppSharedState {
   setFps: (v: number) => void;
   setWidth: (w: number) => void;
   setHeight: (h: number) => void;
+  setFlipHorizontal: (v: boolean) => void;
+  setFlipVertical: (v: boolean) => void;
+
   resetToDefaults: () => void;
   configureUsb: () => Promise<void>;
   disconnectClient: () => Promise<void>;
+  ffmpegError: string | null;
+  setFfmpegError: (err: string | null) => void;
 }
 
 const NAV_ITEMS: { id: Page; label: string; icon: React.ReactNode }[] = [
@@ -110,6 +118,7 @@ function App() {
   const [stats, setStats] = useState<{ fps: number; bitrate: number; battery: number } | null>(null);
   const [virtualCamStatus, setVirtualCamStatus] = useState<"idle" | "active" | "error">("idle");
   const [capabilities, setCapabilities] = useState<ResolutionCapability[]>([]);
+  const [ffmpegError, setFfmpegError] = useState<string | null>(null);
 
   // ── USB state ────────────────────────────────────────────────
   const [usbStatus, setUsbStatus] = useState<string | null>(null);
@@ -126,6 +135,11 @@ function App() {
   const [width, setWidth] = useState(DEFAULTS.width);
   const [height, setHeight] = useState(DEFAULTS.height);
 
+  // ── Stream Effects ───────────────────────────────────────────
+  const [flipHorizontal, setFlipHorizontal] = useState(true);
+  const [flipVertical, setFlipVertical] = useState(true);
+
+
   const resetToDefaults = useCallback(() => {
     setZoom(DEFAULTS.zoom);
     setTorch(DEFAULTS.torch);
@@ -136,7 +150,20 @@ function App() {
     setFps(DEFAULTS.fps);
     setWidth(DEFAULTS.width);
     setHeight(DEFAULTS.height);
+    setFlipHorizontal(true);
+    setFlipVertical(true);
+
   }, []);
+
+  // Update backend with stream effects on change
+  useEffect(() => {
+    invoke("update_stream_effects", {
+      effects: {
+        flip_horizontal: flipHorizontal,
+        flip_vertical: flipVertical,
+      }
+    }).catch(console.error);
+  }, [flipHorizontal, flipVertical, isStreaming]);
 
   // Disable right-click on the app
   useEffect(() => {
@@ -180,6 +207,7 @@ function App() {
       setVirtualCamStatus("active");
       // Clear stale capabilities — new ones arrive via camera-capabilities event
       setCapabilities([]);
+      setFfmpegError(null); // Clear any old error
     });
 
     const unlistenDisconnected = listen("client-disconnected", () => {
@@ -201,11 +229,17 @@ function App() {
       }
     });
 
+    const unlistenFfmpegMissing = listen<string>("ffmpeg-missing", (event) => {
+      console.error("[camXlink] Event ffmpeg-missing received:", event.payload);
+      setFfmpegError(event.payload);
+    });
+
     return () => {
       unlistenConnected.then((fn) => fn());
       unlistenDisconnected.then((fn) => fn());
       unlistenStats.then((fn) => fn());
       unlistenCaps.then((fn) => fn());
+      unlistenFfmpegMissing.then((fn) => fn());
     };
   }, []);
 
@@ -235,9 +269,12 @@ function App() {
     zoom, torch, exposure, lens, focusMode, stabilization, fps,
     usbStatus, usbError, virtualCamStatus,
     width, height, capabilities,
+    flipHorizontal, flipVertical,
     setZoom, setTorch, setExposure, setLens, setFocusMode,
     setStabilization, setFps, setWidth, setHeight,
+    setFlipHorizontal, setFlipVertical,
     resetToDefaults, configureUsb, disconnectClient,
+    ffmpegError, setFfmpegError,
   };
 
   const renderPage = () => {
